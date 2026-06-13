@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RL Grid Agent</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0f0f1a;
+      color: #e8e8d8;
+      font-family: 'Courier New', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      letter-spacing: 3px;
+      margin-bottom: 6px;
+      color: #2a9d8f;
+      text-transform: uppercase;
+    }
+
+    .subtitle {
+      font-size: 0.7rem;
+      color: #888;
+      margin-bottom: 20px;
+      letter-spacing: 1px;
+    }
+
+    .panels {
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .panel-label {
+      font-size: 0.65rem;
+      letter-spacing: 2px;
+      color: #888;
+      text-transform: uppercase;
+    }
+
+    canvas {
+      image-rendering: pixelated;
+      border: 1px solid #2a9d8f44;
+    }
+
+    .stats {
+      display: flex;
+      gap: 24px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .stat {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .stat-label {
+      font-size: 0.6rem;
+      color: #888;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      font-size: 1.1rem;
+      color: #e8e8d8;
+      font-weight: bold;
+    }
+
+    .stat-value.highlight { color: #f4a261; }
+    .stat-value.teal      { color: #2a9d8f; }
+    .stat-value.green     { color: #52b788; }
+
+    .food-bar-wrap {
+      width: 200px;
+      height: 6px;
+      background: #1a1a2e;
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .food-bar {
+      height: 100%;
+      background: #f4a261;
+      border-radius: 3px;
+      transition: width 0.2s ease;
+    }
+
+    .model-select {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    button {
+      background: #1a1a2e;
+      color: #2a9d8f;
+      border: 1px solid #2a9d8f66;
+      padding: 8px 20px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.75rem;
+      letter-spacing: 2px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 0.15s;
+    }
+
+    button:hover {
+      background: #2a9d8f22;
+      border-color: #2a9d8f;
+    }
+
+    button.active {
+      background: #2a9d8f33;
+      border-color: #2a9d8f;
+      color: #e8e8d8;
+    }
+
+    .event-log {
+      margin-top: 12px;
+      width: 100%;
+      max-width: 700px;
+      height: 48px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .event {
+      font-size: 0.65rem;
+      color: #666;
+      letter-spacing: 1px;
+      transition: color 0.3s;
+    }
+
+    .event.active { color: #f4a261; }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.6rem;
+      color: #888;
+      letter-spacing: 1px;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>RL Grid Agent</h1>
+  <p class="subtitle">Generational memory · Corner localization · PPO trained</p>
+
+  <div class="model-select">
+    <button id="ffModelBtn" class="active" onclick="selectModel('ff')">Feedforward</button>
+    <button id="lstmModelBtn" onclick="selectModel('lstm')">LSTM</button>
+  </div>
+
+  <div class="panels">
+    <div class="panel">
+      <div class="panel-label">World</div>
+      <canvas id="gridCanvas" width="360" height="360"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-label">Ego map</div>
+      <canvas id="egoCanvas" width="240" height="240"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-label">Anchored map</div>
+      <canvas id="ancCanvas" width="300" height="300"></canvas>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#e8e8d8"></div>empty
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#4a4a6a"></div>obstacle
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#f4a261"></div>food
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#2a9d8f"></div>unit
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#c9184a"></div>wall
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#1a1a2e; border:1px solid #444"></div>unseen
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-label">Food left</div>
+      <div class="stat-value highlight" id="foodCount">--</div>
+      <div class="food-bar-wrap">
+        <div class="food-bar" id="foodBar" style="width:100%"></div>
+      </div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Generation</div>
+      <div class="stat-value teal" id="generation">--</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Turn</div>
+      <div class="stat-value" id="turn">--</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Map coverage</div>
+      <div class="stat-value green" id="coverage">--</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Localization</div>
+      <div class="stat-value" id="confidence">--</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="toggleBtn" class="active" onclick="toggleRun()">⏸ Pause</button>
+    <button onclick="resetSim()">↺ Reset</button>
+    <button onclick="slower()">− Speed</button>
+    <button onclick="faster()">+ Speed</button>
+    <span style="font-size:0.65rem;color:#888;align-self:center"
+          id="speedLabel">200ms</span>
+  </div>
+
+  <div class="event-log">
+    <div class="event" id="evt0">—</div>
+    <div class="event" id="evt1">—</div>
+    <div class="event" id="evt2">—</div>
+  </div>
+
+<script>
+  const gridCanvas = document.getElementById('gridCanvas');
+  const egoCanvas  = document.getElementById('egoCanvas');
+  const ancCanvas  = document.getElementById('ancCanvas');
+  const gridCtx    = gridCanvas.getContext('2d');
+  const egoCtx     = egoCanvas.getContext('2d');
+  const ancCtx     = ancCanvas.getContext('2d');
+
+  const GRID_SIZE  = 30;
+  const EGO_SIZE   = 60;
+  const CELL_PX    = 12;   // grid canvas: 30 * 12 = 360
+  const EGO_PX     = 4;    // ego canvas:  60 * 4  = 240
+  const ANC_PX     = 10;   // anc canvas:  30 * 10 = 300
+
+  let running  = true;
+  let interval = null;
+  let speed    = 200;
+  const speeds = [500, 300, 200, 100, 50, 20];
+  let speedIdx = 2;
+
+  // ── Draw a grid from a color array ───────────────────────────
+  function drawGrid(ctx, colors, cellPx, overlays) {
+    const h = colors.length;
+    const w = colors[0].length;
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        const [R, G, B] = colors[r][c];
+        ctx.fillStyle = `rgb(${R},${G},${B})`;
+        ctx.fillRect(c * cellPx, r * cellPx, cellPx, cellPx);
+      }
+    }
+    // Food value text overlays (only on main grid)
+    if (overlays && cellPx >= 10) {
+      ctx.font        = `bold ${Math.max(7, cellPx * 0.55)}px Courier New`;
+      ctx.textAlign   = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle   = '#1a1a2e';
+      for (const [key, val] of Object.entries(overlays)) {
+        const [r, c] = key.split(',').map(Number);
+        ctx.fillText(
+          val,
+          c * cellPx + cellPx / 2,
+          r * cellPx + cellPx / 2
+        );
+      }
+    }
+  }
+
+  // ── Draw visibility circle on main grid ──────────────────────
+  function drawVisibility(unitPos, radius=5) {
+    const [ur, uc] = unitPos;
+    gridCtx.strokeStyle = 'rgba(42,157,143,0.5)';
+    gridCtx.lineWidth   = 1.5;
+    gridCtx.setLineDash([4, 3]);
+    gridCtx.beginPath();
+    gridCtx.arc(
+      (uc + 0.5) * CELL_PX,
+      (ur + 0.5) * CELL_PX,
+      radius * CELL_PX,
+      0, Math.PI * 2
+    );
+    gridCtx.stroke();
+    gridCtx.setLineDash([]);
+  }
+
+  // ── Draw corner markers ───────────────────────────────────────
+  function drawCorners() {
+    const corners = [[1,1],[1,28],[28,1],[28,28]];
+    gridCtx.fillStyle   = 'rgba(255,220,0,0.6)';
+    gridCtx.strokeStyle = '#1a1a2e';
+    gridCtx.lineWidth   = 0.5;
+    for (const [r, c] of corners) {
+      gridCtx.fillRect(
+        c * CELL_PX + 1, r * CELL_PX + 1,
+        CELL_PX - 2, CELL_PX - 2
+      );
+    }
+  }
+
+  // ── Draw estimated position on anchored map ───────────────────
+  function drawEstimatedPos(pos) {
+    if (!pos) return;
+    const [r, c] = pos;
+    ancCtx.strokeStyle = 'rgba(255,220,0,0.9)';
+    ancCtx.lineWidth   = 2;
+    ancCtx.strokeRect(
+      c * ANC_PX + 1, r * ANC_PX + 1,
+      ANC_PX - 2, ANC_PX - 2
+    );
+  }
+
+  // ── Update stats display ──────────────────────────────────────
+  function updateStats(data) {
+    const foodMax = 25;
+    document.getElementById('foodCount').textContent =
+      data.food_count;
+    document.getElementById('foodBar').style.width =
+      Math.max(0, Math.min(100,
+        data.food_count / foodMax * 100
+      )) + '%';
+    document.getElementById('generation').textContent =
+      data.generation;
+    document.getElementById('turn').textContent =
+      data.turn;
+    document.getElementById('coverage').textContent =
+      data.coverage + '%';
+    document.getElementById('confidence').textContent =
+      (data.confidence * 100).toFixed(0) + '%';
+  }
+
+  // ── Event log ─────────────────────────────────────────────────
+  const eventQueue = [];
+  function logEvent(msg) {
+    eventQueue.unshift(msg);
+    if (eventQueue.length > 3) eventQueue.pop();
+    for (let i = 0; i < 3; i++) {
+      const el = document.getElementById(`evt${i}`);
+      el.textContent = eventQueue[i] || '—';
+      el.className   = 'event' + (i === 0 ? ' active' : '');
+    }
+  }
+
+  // ── Main render ───────────────────────────────────────────────
+  function render(data) {
+    // Main grid
+    gridCtx.clearRect(0, 0, gridCanvas.width, gridCanvas.height);
+    drawGrid(gridCtx, data.grid, CELL_PX, data.food_overlay);
+    drawCorners();
+    drawVisibility(data.unit_pos);
+
+    // Ego map
+    egoCtx.clearRect(0, 0, egoCanvas.width, egoCanvas.height);
+    drawGrid(egoCtx, data.ego, EGO_PX, null);
+
+    // Anchored map
+    ancCtx.clearRect(0, 0, ancCanvas.width, ancCanvas.height);
+    drawGrid(ancCtx, data.anchored, ANC_PX, null);
+    drawEstimatedPos(data.estimated_pos);
+
+    // Stats
+    updateStats(data);
+
+    // Events
+    if (data.info) {
+      if (data.info.trapped)
+        logEvent(`✕ Gen ${data.generation} trapped — no moves`);
+      else if (data.info.starved)
+        logEvent(`★ Gen ${data.generation} starved`);
+      else if (data.info.at_corner)
+        logEvent(`◆ Corner hit — coverage ${data.coverage}%`);
+      else if (data.info.ate_food)
+        logEvent(`● Food eaten (+${data.info.ate_food})`);
+    }
+  }
+
+  // ── Step loop ─────────────────────────────────────────────────
+  async function step() {
+    try {
+      const res  = await fetch('/step');
+      const data = await res.json();
+      render(data);
+    } catch (e) {
+      console.error('Step error:', e);
+    }
+  }
+
+  function startLoop() {
+    if (interval) clearInterval(interval);
+    interval = setInterval(step, speed);
+  }
+
+  function toggleRun() {
+    running = !running;
+    const btn = document.getElementById('toggleBtn');
+    if (running) {
+      startLoop();
+      btn.textContent = '⏸ Pause';
+      btn.classList.add('active');
+    } else {
+      clearInterval(interval);
+      btn.textContent = '▶ Run';
+      btn.classList.remove('active');
+    }
+  }
+
+  async function resetSim() {
+    clearInterval(interval);
+    const res  = await fetch('/reset');
+    const data = await res.json();
+    render(data);
+    if (running) startLoop();
+  }
+
+  // ── Model selection ──────────────────────────────────────────
+  async function selectModel(name) {
+    clearInterval(interval);
+    const res  = await fetch(`/model/${name}`);
+    const data = await res.json();
+    render(data);
+
+    document.getElementById('ffModelBtn').classList.toggle('active', name === 'ff');
+    document.getElementById('lstmModelBtn').classList.toggle('active', name === 'lstm');
+
+    if (running) startLoop();
+  }
+
+  function faster() {
+    speedIdx = Math.min(speeds.length - 1, speedIdx + 1);
+    speed    = speeds[speedIdx];
+    document.getElementById('speedLabel').textContent = speed + 'ms';
+    if (running) startLoop();
+  }
+
+  function slower() {
+    speedIdx = Math.max(0, speedIdx - 1);
+    speed    = speeds[speedIdx];
+    document.getElementById('speedLabel').textContent = speed + 'ms';
+    if (running) startLoop();
+  }
+
+  // ── Initial load ──────────────────────────────────────────────
+  async function init() {
+    const res  = await fetch('/state');
+    const data = await res.json();
+    render(data);
+    startLoop();
+  }
+
+  init();
+</script>
+</body>
+</html>
